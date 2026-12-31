@@ -1,0 +1,7 @@
+[
+  {"id": 101, "user_id": 1, "event": "purchase", "amount": 250.50, "meta": {"channel": "web", "coupon": "SAVE10"}},
+  {"id": 102, "user_id": 1, "event": "purchase", "amount": 420.00, "meta": {"channel": "mobile"}},
+  {"id": 103, "user_id": 2, "event": "purchase", "amount": 85.00,  "meta": {"channel": "web"}},
+  {"id": 104, "user_id": 3, "event": "purchase", "amount": 610.25, "meta": {"channel": "web", "coupon": "VIP20"}},
+  {"id": 105, "user_id": 5, "event": "purchase", "amount": 310.00, "meta": {"channel": "mobile"}}
+]

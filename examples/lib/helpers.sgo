@@ -1,0 +1,26 @@
+package helpers
+
+// MinVIPSpend is an exported ScriptGo constant usable in queries and Go logic.
+const MinVIPSpend = 300.0
+
+// FormatCurrency is a reusable Go helper function imported by other .sgo files.
+func FormatCurrency(amount float64) string {
+	return "$" + string(amount)
+}
+
+// VIPSummaryQuery builds a reusable SQLite query AST over any users + events tables.
+func VIPSummaryQuery(usersTbl, eventsTbl any) any {
+	return from(usersTbl.As("u")).
+		Join(eventsTbl.As("e"), e.user_id == u.id).
+		GroupBy(u.id, u.name, u.city, u.tier).
+		Having(sum(e.amount) >= MinVIPSpend).
+		OrderBy(sum(e.amount).Desc()).
+		Select(
+			u.name,
+			u.city,
+			u.tier,
+			count(e.id).As("orders"),
+			round(sum(e.amount), 2).As("total_spend"),
+			rank().Over(partitionBy(u.city).OrderBy(sum(e.amount).Desc())).As("city_rank"),
+		)
+}

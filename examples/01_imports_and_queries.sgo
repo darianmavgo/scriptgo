@@ -1,0 +1,32 @@
+package main
+
+import (
+	// Standard library
+	"fmt"
+
+	// Code import (.sgo module)
+	"lib/helpers.sgo"
+
+	// Data imports: CSV and JSON files become queryable SQLite tables directly!
+	users "data/users.csv"
+	events "data/events.json"
+)
+
+func main() {
+	// 1. Run a reusable query imported from helpers.sgo across imported CSV + JSON data!
+	fmt.Println("=== VIP Spenders (CSV + JSON Join + Window Rank) ===")
+	vipQuery := helpers.VIPSummaryQuery(users, events)
+	fmt.PrintTable(vipQuery)
+
+	// 2. Query nested JSON fields from events.json using SQLite JSON operators (->>)
+	fmt.Println("\n=== Purchases by Channel (SQLite JSON ->>) ===")
+	byChannel := from(events.As("e")).
+		GroupBy(e.meta.JsonText("$.channel")).
+		OrderBy(sum(e.amount).Desc()).
+		Select(
+			e.meta.JsonText("$.channel").As("channel"),
+			count("*").As("tx_count"),
+			round(sum(e.amount), 2).As("revenue"),
+		)
+	fmt.PrintTable(byChannel)
+}

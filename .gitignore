@@ -1,0 +1,13 @@
+# Binaries & build artifacts
+scriptgo.exe
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Temporary cloned repos
+.tmp/
+
+# OS / Editor
+.DS_Store
+Thumbs.db

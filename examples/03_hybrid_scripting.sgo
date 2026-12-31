@@ -1,0 +1,64 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+type Product struct {
+	_     struct{} `table:"products" strict:"true"`
+	ID    int64    `pk:"auto"`
+	Name  string   `notnull`
+	Price float64  `notnull`
+	Tier  string   `notnull`
+}
+
+// Custom ScriptGo function — automatically registered as a SQLite UDF in run mode!
+func discountedPrice(price float64, tier string) float64 {
+	switch strings.ToLower(tier) {
+	case "clearance":
+		return price * 0.5
+	case "sale":
+		return price * 0.8
+	default:
+		return price
+	}
+}
+
+func main() {
+	create.Table(Product).IfNotExists()
+
+	catalog := []Product{
+		Product{Name: "Mechanical Keyboard", Price: 150.0, Tier: "sale"},
+		Product{Name: "USB-C Hub", Price: 40.0, Tier: "clearance"},
+		Product{Name: "4K Monitor", Price: 420.0, Tier: "regular"},
+	}
+
+	// Imperative Go loop + INSERT ... RETURNING
+	for _, item := range catalog {
+		inserted := insert(Product).
+			Values(item).
+			Returning(Product.ID, Product.Name).
+			One()
+		fmt.Printf("Inserted #%v: %s\n", inserted.id, inserted.name)
+	}
+
+	// Call our ScriptGo Go-syntax function directly INSIDE a SQLite query!
+	fmt.Println("\n=== Catalog with ScriptGo UDF Discount Pricing ===")
+	q := from(Product.As("p")).
+		OrderBy(p.price.Desc()).
+		Select(
+			p.name,
+			p.tier,
+			p.price.As("list_price"),
+			round(discountedPrice(p.price, p.tier), 2).As("final_price"),
+		)
+	fmt.PrintTable(q)
+
+	// Iterate directly over query results using Go `for _, row := range q`
+	totalFinal := 0.0
+	for _, row := range q {
+		totalFinal += row.final_price
+	}
+	fmt.Printf("\nTotal catalog value after discounts: $%.2f\n", totalFinal)
+}

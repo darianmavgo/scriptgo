@@ -1,0 +1,154 @@
+package main
+
+import (
+	"fmt"
+)
+
+// STRICT table with primary key autoincrement, NOT NULL, UNIQUE, COLLATE, DEFAULT, CHECK
+type Account struct {
+	_       struct{} `table:"accounts" strict:"true"`
+	ID      int64    `pk:"auto"`
+	Email   string   `notnull unique collate:"nocase"`
+	Name    string   `notnull`
+	Balance float64  `default:"0" check:"balance >= 0"`
+	Status  string   `default:"'active'"`
+}
+
+// Foreign key with ON DELETE CASCADE + STORED generated column
+type LineItem struct {
+	_         struct{} `table:"line_items" strict:"true"`
+	ID        int64    `pk:"auto"`
+	AccountID int64    `notnull fk:"accounts(id) on delete cascade"`
+	SKU       string   `notnull`
+	Qty       int64    `notnull check:"qty > 0"`
+	UnitPrice float64  `notnull check:"unit_price >= 0"`
+	Total     float64  `generated:"qty * unit_price stored"`
+}
+
+// WITHOUT ROWID key-value table with composite primary key
+type Setting struct {
+	_     struct{} `table:"settings" without_rowid:"true" strict:"true" pk:"scope, key"`
+	Scope string   `notnull`
+	Key   string   `notnull`
+	Value string   `notnull`
+}
+
+type AuditLog struct {
+	_         struct{} `table:"audit_log"`
+	ID        int64    `pk:"auto"`
+	Event     string   `notnull`
+	AccountID int64    `notnull`
+	Delta     float64  `notnull`
+}
+
+// Enable foreign keys
+pragma("foreign_keys", true)
+
+// Create tables
+create.Table(Account).IfNotExists()
+create.Table(LineItem).IfNotExists()
+create.Table(Setting).IfNotExists()
+create.Table(AuditLog).IfNotExists()
+
+// Partial & expression index
+create.Index("idx_accounts_active_email", Account, lower(Account.Email)).
+	Unique().
+	IfNotExists().
+	Where(Account.Status == "active")
+
+// Virtual FTS5 table for full-text search
+create.VirtualTable("docs_fts", "fts5", "title", "body").IfNotExists()
+
+// Trigger using AFTER UPDATE OF, WHEN, NEW/OLD
+create.Trigger("trg_balance_audit").
+	IfNotExists().
+	After().UpdateOf(Account.Balance).On(Account).
+	ForEachRow().
+	When(NEW.balance != OLD.balance).
+	Do(
+		insert(AuditLog).Values(AuditLog{
+			Event:     "balance_change",
+			AccountID: NEW.id,
+			Delta:     NEW.balance - OLD.balance,
+		}),
+	)
+
+// Transactional seed with UPSERT (ON CONFLICT DO UPDATE) and SAVEPOINT
+txImmediate(func() {
+	insert(Account).Values(
+		Account{Email: "alice@example.com", Name: "Alice", Balance: 500.0},
+		Account{Email: "bob@example.com", Name: "Bob", Balance: 250.0},
+	)
+
+	// Upsert existing email: add to balance
+	insert(Account).
+		Values(Account{Email: "ALICE@example.com", Name: "Alice Chen", Balance: 100.0}).
+		OnConflict(Account.Email).
+		DoUpdate(
+			set(Account.Name, excluded.name),
+			set(Account.Balance, Account.Balance+excluded.balance),
+		)
+
+	insert(LineItem).Values(
+		LineItem{AccountID: 1, SKU: "WIDGET-A", Qty: 3, UnitPrice: 49.99},
+		LineItem{AccountID: 1, SKU: "GADGET-B", Qty: 2, UnitPrice: 120.00},
+		LineItem{AccountID: 2, SKU: "WIDGET-A", Qty: 1, UnitPrice: 49.99},
+	)
+
+	savepoint("seed_settings", func() {
+		insert(Setting).Values(
+			Setting{Scope: "app", Key: "currency", Value: "USD"},
+			Setting{Scope: "app", Key: "tax_rate", Value: "0.08"},
+		)
+	})
+
+	// Seed FTS5 documents
+	insert(table("docs_fts")).Columns("title", "body").Values(
+		"ScriptGo Intro", "Go syntax with complete SQLite SQL power and unified imports",
+	)
+	insert(table("docs_fts")).Columns("title", "body").Values(
+		"Window Functions", "Partition and rank rows efficiently inside SQLite",
+	)
+})
+
+// Create a View over joined tables
+create.View("account_totals",
+	from(Account.As("a")).
+		LeftJoin(LineItem.As("li"), li.account_id == a.id).
+		GroupBy(a.id, a.name, a.balance).
+		Select(
+			a.id,
+			a.name,
+			a.balance,
+			coalesce(sum(li.total), 0.0).As("order_total"),
+		),
+).IfNotExists()
+
+// Recursive CTE: generate Fibonacci sequence
+fib := withRecursive(
+	cte("fib", []string{"n", "a", "b"},
+		selectExpr(1, 0, 1).UnionAll(
+			from("fib").
+				Where(col("n") < 8).
+				Select(col("n")+1, col("b"), col("a")+col("b")),
+		),
+	),
+).Query(
+	from("fib").Select(col("n"), col("a").As("value")),
+)
+
+fmt.Println("=== Account Totals View ===")
+fmt.PrintTable(from("account_totals").OrderBy(col("order_total").Desc()))
+
+fmt.Println("\n=== Audit Log (Populated by Trigger) ===")
+fmt.PrintTable(from(AuditLog))
+
+fmt.Println("\n=== Recursive CTE (Fibonacci) ===")
+fmt.PrintTable(fib)
+
+fmt.Println("\n=== FTS5 Full-Text Search ===")
+fmt.PrintTable(
+	from(table("docs_fts")).
+		Where(col("docs_fts").Match("SQLite")).
+		Select(col("title"), snippet(col("docs_fts"), 1, "[", "]", "...", 10).As("match")),
+)

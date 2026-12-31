@@ -1,0 +1,23 @@
+=== Tables in strategies.db ===
++------------------------+
+| name                   |
++------------------------+
+| hmm_strategy           |
+| hold_strategy          |
+| markov_strategy        |
+| rotation_strategy      |
+| stack                  |
+| strategy_family_param  |
+| strategy_last_backtest |
+| streak_strategy        |
+| symbol_lists           |
+| tree_strategy          |
++------------------------+
+=== Sliced [2:5] (OFFSET 2 LIMIT 3) ===
++-------------------+
+| name              |
++-------------------+
+| markov_strategy   |
+| rotation_strategy |
+| stack             |
++-------------------+

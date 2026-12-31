@@ -1,0 +1,11 @@
+[
+  {
+    "name": "hmm_strategy"
+  },
+  {
+    "name": "hold_strategy"
+  },
+  {
+    "name": "markov_strategy"
+  }
+]
