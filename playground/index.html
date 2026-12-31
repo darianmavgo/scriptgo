@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScriptGo Playground — Go-Syntax SQLite</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #00add8;
+      --accent-hover: #00c4f5;
+      --green: #3fb950;
+      --red: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 18px;
+    }
+    .brand span { color: var(--accent); }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    select, button {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 12px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #000;
+      font-weight: 600;
+      border-color: var(--accent);
+    }
+    button.primary:hover { background: var(--accent-hover); }
+    a.gh {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+    }
+    a.gh:hover { color: var(--text); }
+    main {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      flex: 1;
+      min-height: 0;
+    }
+    .pane {
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      min-height: 0;
+    }
+    .pane:last-child { border-right: none; }
+    .pane-title {
+      padding: 8px 14px;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    textarea {
+      flex: 1;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: none;
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 14px;
+      line-height: 1.5;
+      resize: none;
+      outline: none;
+    }
+    .output {
+      flex: 1;
+      padding: 14px;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin-bottom: 16px;
+      font-size: 13px;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      text-align: left;
+    }
+    th { background: var(--panel); color: var(--accent); }
+    .sql-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      margin-bottom: 14px;
+      color: #a5d6ff;
+    }
+    .err { color: var(--red); }
+    .ok { color: var(--green); }
+    @media (max-width: 820px) {
+      main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+      .pane { border-right: none; border-bottom: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Script<span>Go</span> Playground</div>
+    <div class="controls">
+      <select id="examples">
+        <option value="join">Example: From + Join + Group + Order</option>
+        <option value="crud">Example: Table + Upsert + Update + Delete</option>
+        <option value="switch">Example: Switch/Case + Slice [low:high]</option>
+        <option value="get">Example: Select without From (get)</option>
+      </select>
+      <button class="primary" id="runBtn">Run (SQLite WASM)</button>
+      <button id="emitBtn">Emit SQL</button>
+      <a class="gh" href="https://github.com/darianmavgo/scriptgo" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
+  </header>
+  <main>
+    <section class="pane">
+      <div class="pane-title">ScriptGo (.sgo)</div>
+      <textarea id="editor" spellcheck="false"></textarea>
+    </section>
+    <section class="pane">
+      <div class="pane-title">Output &amp; Emitted SQLite SQL</div>
+      <div id="output" class="output">Loading SQLite WASM...</div>
+    </section>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script>
+  <script>
+    const EXAMPLES = {
+      join: `table Job; !exists {
+    ID             int64  \`pk:"auto"\`
+    JobDescription string \`notnull\`
+    Salary         int64  \`notnull\`
+}
+
+table Person; !exists {
+    ID        int64  \`pk:"auto"\`
+    FirstName string \`notnull\`
+    LastName  string \`notnull\`
+    JobID     int64  \`notnull\`
+}
+
+insert Job { JobDescription = "Junior Dev"; Salary = 25000 }
+insert Job { JobDescription = "Staff Engineer"; Salary = 95000 }
+insert Person { FirstName = "Bob"; LastName = "Smith"; JobID = 1 }
+insert Person { FirstName = "Ada"; LastName = "Lovelace"; JobID = 2 }
+
+from Person p, Job j; p.JobID == j.ID; j.Salary > 30000 {
+    group j.JobDescription
+    order j.JobDescription; asc
+    j.JobDescription, headcount count(p.ID)
+}`,
+      crud: `table Staff; !exists {
+    ID     int64  \`pk:"auto"\`
+    Email  string \`notnull unique\`
+    Name   string \`notnull\`
+    Salary int64  \`notnull\`
+}
+
+insert Staff { 1, "ada@example.com", "Ada", 80000 }
+insert Staff { Email = "bob@example.com"; Name = "Bob"; Salary = 25000 }
+
+upsert Staff; Email {
+    Email  = "ada@example.com"
+    Name   = "Ada Lovelace"
+    Salary = 95000
+}
+
+update Staff; Salary > 50000 { Salary = Salary + 5000 }
+delete Staff; Salary < 30000 {}
+
+from Staff {
+    order Salary; desc
+    Name, Email, Salary
+}`,
+      switch: `table Emp; !exists {
+    ID     int64  \`pk:"auto"\`
+    Name   string \`notnull\`
+    Salary int64  \`notnull\`
+}
+
+insert Emp { Name = "Ada"; Salary = 120000 }
+insert Emp { Name = "Bob"; Salary = 60000 }
+insert Emp { Name = "Cara"; Salary = 30000 }
+
+from Emp {
+    order ID; asc
+    Name,
+    band switch {
+        case Salary >= 100000: "senior"
+        case Salary >= 50000:  "mid"
+        default:               "junior"
+    }
+}[:3]`,
+      get: `get answer 40+2, version sqlite_version()`
+    };
+
+    const editor = document.getElementById("editor");
+    const output = document.getElementById("output");
+    const examples = document.getElementById("examples");
+    let SQL = null;
+
+    editor.value = EXAMPLES.join;
+    examples.addEventListener("change", () => {
+      editor.value = EXAMPLES[examples.value];
+      run(false);
+    });
+
+    function toSnake(s) {
+      return s.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+    }
+
+    function transpileScriptGo(src) {
+      const lines = src.split("\n");
+      const stmts = [];
+      let i = 0;
+      while (i < lines.length) {
+        let line = lines[i].trim();
+        if (!line || line.startsWith("//")) { i++; continue; }
+
+        // table Name; !exists { ... }
+        if (line.startsWith("table ")) {
+          const hdr = line.slice(6, line.indexOf("{")).trim();
+          const [namePart, modPart] = hdr.split(";").map(s => s.trim());
+          const tbl = toSnake(namePart);
+          const ifNot = modPart && (modPart.includes("!exists") || modPart.includes("not exists")) ? "IF NOT EXISTS " : "";
+          const cols = [];
+          i++;
+          while (i < lines.length && !lines[i].trim().startsWith("}")) {
+            const fl = lines[i].trim();
+            if (fl && !fl.startsWith("//")) {
+              const parts = fl.split(/\s+/);
+              const cname = toSnake(parts[0]);
+              const gtype = parts[1] || "string";
+              let stype = "TEXT";
+              if (gtype.includes("int")) stype = "INTEGER";
+              else if (gtype.includes("float")) stype = "REAL";
+              let extra = "";
+              if (fl.includes('pk:"auto"')) extra += " PRIMARY KEY AUTOINCREMENT";
+              else if (fl.includes("pk")) extra += " PRIMARY KEY";
+              if (fl.includes("notnull")) extra += " NOT NULL";
+              if (fl.includes("unique")) extra += " UNIQUE";
+              cols.push(`  "${cname}" ${stype}${extra}`);
+            }
+            i++;
+          }
+          stmts.push(`CREATE TABLE ${ifNot}"${tbl}" (\n${cols.join(",\n")}\n);`);
+          i++;
+          continue;
+        }
+
+        // insert / upsert
+        if (line.startsWith("insert ") || line.startsWith("upsert ")) {
+          const isUpsert = line.startsWith("upsert ");
+          const hdr = line.slice(7, line.indexOf("{")).trim();
+          const [tblRaw, confRaw] = hdr.split(";").map(s => s.trim());
+          const tbl = toSnake(tblRaw);
+          let body = "";
+          if (line.includes("}")) {
+            body = line.slice(line.indexOf("{") + 1, line.lastIndexOf("}"));
+          } else {
+            i++;
+            while (i < lines.length && !lines[i].trim().startsWith("}")) {
+              body += lines[i] + "\n";
+              i++;
+            }
+          }
+          const items = body.split(/[\n;]/).map(s => s.trim()).filter(Boolean);
+          if (items.some(x => x.includes("="))) {
+            const cols = [], vals = [], ups = [];
+            for (const it of items) {
+              const idx = it.indexOf("=");
+              const c = toSnake(it.slice(0, idx).trim());
+              const v = it.slice(idx + 1).trim().replace(/^"(.*)"$/, "'$1'");
+              cols.push(`"${c}"`);
+              vals.push(v);
+              ups.push(`"${c}" = excluded."${c}"`);
+            }
+            let sql = `INSERT INTO "${tbl}" (${cols.join(", ")}) VALUES (${vals.join(", ")})`;
+            if (isUpsert && confRaw) {
+              sql += ` ON CONFLICT ("${toSnake(confRaw)}") DO UPDATE SET ${ups.join(", ")}`;
+            }
+            stmts.push(sql + ";");
+          } else {
+            const vals = items.join(", ").replace(/"([^"]*)"/g, "'$1'");
+            stmts.push(`INSERT INTO "${tbl}" VALUES (${vals});`);
+          }
+          i++;
+          continue;
+        }
+
+        // update
+        if (line.startsWith("update ")) {
+          const hdr = line.slice(7, line.indexOf("{")).trim();
+          const [tblRaw, whereRaw] = hdr.split(";").map(s => s.trim());
+          const tbl = toSnake(tblRaw);
+          let body = line.includes("}") ? line.slice(line.indexOf("{") + 1, line.lastIndexOf("}")) : "";
+          if (!line.includes("}")) {
+            i++;
+            while (i < lines.length && !lines[i].trim().startsWith("}")) { body += lines[i] + "\n"; i++; }
+          }
+          const sets = body.split(/[\n;]/).map(s => s.trim()).filter(Boolean).map(it => {
+            const idx = it.indexOf("=");
+            return `"${toSnake(it.slice(0, idx).trim())}" = ${it.slice(idx + 1).trim().replace(/"([^"]*)"/g, "'$1'")}`;
+          });
+          let sql = `UPDATE "${tbl}" SET ${sets.join(", ")}`;
+          if (whereRaw) sql += ` WHERE ${whereRaw.replace(/==/g, "=").replace(/&&/g, "AND").replace(/\|\|/g, "OR").replace(/"([^"]*)"/g, "'$1'")}`;
+          stmts.push(sql + ";");
+          i++;
+          continue;
+        }
+
+        // delete
+        if (line.startsWith("delete ")) {
+          const hdr = line.slice(7, line.indexOf("{")).trim();
+          const [tblRaw, whereRaw] = hdr.split(";").map(s => s.trim());
+          let sql = `DELETE FROM "${toSnake(tblRaw)}"`;
+          if (whereRaw) sql += ` WHERE ${whereRaw.replace(/==/g, "=").replace(/&&/g, "AND").replace(/\|\|/g, "OR").replace(/"([^"]*)"/g, "'$1'")}`;
+          stmts.push(sql + ";");
+          i++;
+          continue;
+        }
+
+        // get expr...
+        if (line.startsWith("get ")) {
+          const exprs = line.slice(4).split(",").map(s => {
+            s = s.trim();
+            const m = s.match(/^([A-Za-z_]\w*)\s+(.+)$/);
+            return m ? `(${m[2]}) AS "${m[1]}"` : s;
+          });
+          stmts.push(`SELECT ${exprs.join(", ")};`);
+          i++;
+          continue;
+        }
+
+        // from ... { ... }
+        if (line.startsWith("from ")) {
+          const hdr = line.slice(5, line.indexOf("{")).trim();
+          const [srcRaw, joinRaw, whereRaw] = hdr.split(";").map(s => s.trim());
+          const sources = srcRaw.split(",").map(s => {
+            const p = s.trim().split(/\s+/);
+            return p.length === 2 ? `"${toSnake(p[0])}" AS "${p[1]}"` : `"${toSnake(p[0])}"`;
+          });
+          let body = "";
+          i++;
+          let depth = 1;
+          while (i < lines.length && depth > 0) {
+            const l = lines[i];
+            for (const ch of l) {
+              if (ch === "{") depth++;
+              else if (ch === "}") depth--;
+            }
+            if (depth > 0) body += l + "\n";
+            else {
+              const tail = l.slice(l.lastIndexOf("}") + 1).trim();
+              if (tail.startsWith("[")) body += `__SLICE__${tail}\n`;
+            }
+            i++;
+          }
+          // Convert switch { ... }
+          body = body.replace(/switch\s*\{([\s\S]*?)\}/g, (_, sw) => {
+            const parts = [];
+            for (const sl of sw.split("\n")) {
+              const t = sl.trim();
+              if (t.startsWith("case ")) {
+                const ci = t.indexOf(":");
+                parts.push(`WHEN ${t.slice(5, ci).trim()} THEN ${t.slice(ci + 1).trim().replace(/"([^"]*)"/g, "'$1'")}`);
+              } else if (t.startsWith("default:")) {
+                parts.push(`ELSE ${t.slice(8).trim().replace(/"([^"]*)"/g, "'$1'")}`);
+              }
+            }
+            return `CASE ${parts.join(" ")} END`;
+          });
+
+          let groupBy = "", orderBy = "", slice = "";
+          const sel = [];
+          for (const bl of body.split("\n")) {
+            const t = bl.trim().replace(/,$/, "");
+            if (!t) continue;
+            if (t.startsWith("__SLICE__")) { slice = t.slice(9); continue; }
+            if (t.startsWith("group ")) { groupBy = t.slice(6).trim(); continue; }
+            if (t.startsWith("order ")) {
+              const [c, d] = t.slice(6).split(";").map(x => x.trim());
+              orderBy = d ? `${c} ${d.toUpperCase()}` : c;
+              continue;
+            }
+            const am = t.match(/^([A-Za-z_]\w*)\s+(.+)$/);
+            sel.push(am ? `(${am[2]}) AS "${am[1]}"` : t);
+          }
+
+          let sql = `SELECT ${sel.join(", ") || "*"} FROM ${sources[0]}`;
+          for (let j = 1; j < sources.length; j++) sql += ` INNER JOIN ${sources[j]}`;
+          if (joinRaw && sources.length > 1) sql += ` ON ${joinRaw.replace(/==/g, "=")}`;
+          else if (joinRaw && sources.length === 1) sql += ` WHERE ${joinRaw.replace(/==/g, "=").replace(/"([^"]*)"/g, "'$1'")}`;
+          if (whereRaw) sql += ` WHERE ${whereRaw.replace(/==/g, "=").replace(/&&/g, "AND").replace(/"([^"]*)"/g, "'$1'")}`;
+          if (groupBy) sql += ` GROUP BY ${groupBy}`;
+          if (orderBy) sql += ` ORDER BY ${orderBy}`;
+          if (slice) {
+            const sm = slice.match(/^\[(\d*):(\d*)\]$/);
+            if (sm) {
+              const lo = sm[1] ? parseInt(sm[1], 10) : 0;
+              const hi = sm[2] ? parseInt(sm[2], 10) : null;
+              if (hi !== null) sql += ` LIMIT ${Math.max(0, hi - lo)}`;
+              if (sm[1]) sql += ` OFFSET ${lo}`;
+            }
+          }
+          stmts.push(sql + ";");
+          continue;
+        }
+
+        i++;
+      }
+      return stmts.join("\n\n");
+    }
+
+    function run(emitOnly) {
+      const sqlText = transpileScriptGo(editor.value);
+      output.innerHTML = "";
+      const sqlBox = document.createElement("div");
+      sqlBox.className = "sql-box";
+      sqlBox.textContent = sqlText || "(no SQL emitted)";
+      output.appendChild(sqlBox);
+      if (emitOnly || !SQL) return;
+
+      try {
+        const db = new SQL.Database();
+        const stmts = sqlText.split(/;\s*\n/).map(s => s.trim()).filter(Boolean);
+        for (const st of stmts) {
+          const res = db.exec(st);
+          if (res.length > 0) {
+            for (const r of res) {
+              const tbl = document.createElement("table");
+              const thead = document.createElement("thead");
+              const tr = document.createElement("tr");
+              for (const c of r.columns) {
+                const th = document.createElement("th");
+                th.textContent = c;
+                tr.appendChild(th);
+              }
+              thead.appendChild(tr);
+              tbl.appendChild(thead);
+              const tbody = document.createElement("tbody");
+              for (const row of r.values) {
+                const rtr = document.createElement("tr");
+                for (const cell of row) {
+                  const td = document.createElement("td");
+                  td.textContent = cell === null ? "NULL" : String(cell);
+                  rtr.appendChild(td);
+                }
+                tbody.appendChild(rtr);
+              }
+              tbl.appendChild(tbody);
+              output.appendChild(tbl);
+            }
+          }
+        }
+        db.close();
+      } catch (e) {
+        const errDiv = document.createElement("div");
+        errDiv.className = "err";
+        errDiv.textContent = "SQLite error: " + e.message;
+        output.appendChild(errDiv);
+      }
+    }
+
+    document.getElementById("runBtn").addEventListener("click", () => run(false));
+    document.getElementById("emitBtn").addEventListener("click", () => run(true));
+
+    initSqlJs({ locateFile: f => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/${f}` }).then(sql => {
+      SQL = sql;
+      run(false);
+    });
+  </script>
+</body>
+</html>
